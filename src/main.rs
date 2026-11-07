@@ -3,11 +3,9 @@ mod openai;
 use std::io::{self, prelude::*};
 
 use anyhow::{Ok, Result};
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
-use openai::*;
+use openai::{Message, OpenAI};
 
 #[derive(Debug, Deserialize, Serialize)]
 struct AddInSchema {
@@ -25,80 +23,20 @@ fn add_tool(AddInSchema { a, b }: &AddInSchema) -> AddOutSchema {
 }
 
 struct Chat {
-    url: String,
-    model: String,
-    client: reqwest::Client,
-    messages: Vec<Message>,
+    client: OpenAI,
 }
 
 impl Chat {
     fn new() -> Self {
         Self {
-            url: "http://localhost:11434/v1/chat/completions".to_owned(),
-            model: "hf.co/LiquidAI/LFM3-1.7B-GGUF:LFM3-1.7B-Q4_K_M.gguf".to_owned(),
-            client: Client::new(),
-            messages: vec![Message {
-                role: "system".to_owned(),
-                content: "You are a helpful AI agent.".to_owned(),
-                tool_calls: None,
-                tool_call_id: None,
-            }],
+            client: OpenAI::new(),
         }
     }
 
-    /// one step, get completion from llm when needed
-    async fn completion(&mut self) -> Result<()> {
-        let tools = json!([
-            {
-                "type": "function",
-                "function": {
-                    "name": "add_numbers",
-                    "description": "Add two numbers together",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "a": {
-                                "type": "number",
-                                "description": "Number A",
-                            },
-                            "b": {
-                                "type": "number",
-                                "description": "Number B",
-                            },
-                        },
-                        "required": ["a", "b"],
-                    },
-                }
-            }
-        ]);
-
-        let payload = json!({
-            "model": self.model,
-            "messages": &self.messages,
-            "reasoning_effort": "none",
-            "tools": tools
-        });
-
-        let res: ChatCompletion = self
-            .client
-            .post(&self.url)
-            .json(&payload)
-            .send()
-            .await?
-            .json()
-            .await?;
-
-        let res_msg = &res.choices[0].message;
-
-        self.messages.push(res_msg.clone());
-
-        Ok(())
-    }
-
     async fn send_msg(&mut self, content: &str) -> Result<()> {
-        self.messages.push(Message {
+        self.client.messages.push(Message {
             role: "user".to_owned(),
-            content: content.to_owned(),
+            content: Some(content.to_owned()),
             tool_calls: None,
             tool_call_id: None,
         });
@@ -106,20 +44,19 @@ impl Chat {
         let mut done = false;
 
         while !done {
-            self.completion().await?;
+            self.client.completion().await?;
 
-            let res_msg = self.messages.last().unwrap().clone();
+            let res_msg = self.client.messages.last().unwrap().clone();
 
             if let Some(tool_calls) = &res_msg.tool_calls {
                 for tool_call in tool_calls {
-                    dbg!(tool_call);
                     let arguments = serde_json::from_str(&tool_call.function.arguments).unwrap();
                     dbg!(&arguments);
                     let output = add_tool(&arguments);
                     dbg!(&output);
-                    self.messages.push(Message {
+                    self.client.messages.push(Message {
                         role: "tool".to_owned(),
-                        content: serde_json::to_string(&output).unwrap(),
+                        content: Some(serde_json::to_string(&output).unwrap()),
                         tool_calls: None,
                         tool_call_id: Some(tool_call.id.clone()),
                     });
@@ -150,8 +87,16 @@ async fn main() -> Result<()> {
             continue;
         }
         chat.send_msg(&buf).await?;
-        println!("ai > {}", chat.messages.last().unwrap().content);
-        dbg!(&chat.messages);
+        println!(
+            "ai > {}",
+            chat.client
+                .messages
+                .last()
+                .unwrap()
+                .content
+                .as_ref()
+                .unwrap()
+        );
     }
 
     // Ok(())
