@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Ok, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -38,8 +38,6 @@ pub struct OpenAI {
     pub model: String,
     pub api_key: Option<String>,
     pub client: reqwest::Client,
-    pub messages: Vec<Message>,
-    pub tools: Value,
 }
 
 impl OpenAI {
@@ -52,45 +50,16 @@ impl OpenAI {
                 .connection_verbose(true)
                 .build()
                 .unwrap(),
-            messages: vec![Message {
-                role: "system".to_owned(),
-                content: Some("You are a helpful AI agent.".to_owned()),
-                tool_calls: None,
-                tool_call_id: None,
-            }],
-            tools: json!([
-                {
-                    "type": "function",
-                    "function": {
-                        "name": "add_numbers",
-                        "description": "Add two numbers together",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {
-                                "a": {
-                                    "type": "number",
-                                    "description": "Number A",
-                                },
-                                "b": {
-                                    "type": "number",
-                                    "description": "Number B",
-                                },
-                            },
-                            "required": ["a", "b"],
-                        }
-                    }
-                }
-            ]),
         }
     }
 
     // generates one new message
-    pub async fn completion(&mut self) -> Result<()> {
+    pub async fn completion(&mut self, messages: &Vec<Message>, tools: &Value) -> Result<Message> {
         let payload = json!({
             "model": self.model,
-            "messages": &self.messages,
+            "messages": messages,
             "reasoning_effort": "none",
-            "tools": &self.tools
+            "tools": tools
         });
 
         let mut post = self.client.post(&self.url).json(&payload);
@@ -101,10 +70,6 @@ impl OpenAI {
 
         let res: ChatCompletion = post.send().await?.json().await?;
 
-        let res_msg = &res.choices[0].message;
-
-        self.messages.push(res_msg.clone());
-
-        Ok(())
+        Ok(res.choices[0].message.clone())
     }
 }
