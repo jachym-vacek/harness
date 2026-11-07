@@ -34,7 +34,7 @@ struct Chat {
 impl Chat {
     fn new() -> Self {
         Self {
-            client: OpenAI::new(),
+            client: OpenAI::new("http://localhost:11434/v1/chat/completions", None),
             messages: vec![
                 SystemMessageParam {
                     content: "You are a helpful AI agent.".to_owned(),
@@ -78,7 +78,15 @@ impl Chat {
         let mut done = false;
 
         while !done {
-            let res_msg = self.client.completion(&self.messages, &self.tools).await?;
+            let res_msg = self
+                .client
+                .completion(
+                    "hf.co/LiquidAI/LFM3-1.7B-GGUF:LFM3-1.7B-Q4_K_M.gguf",
+                    &self.messages,
+                    "none",
+                    &self.tools,
+                )
+                .await?;
             let tool_calls = res_msg.tool_calls.clone();
             self.messages.push(res_msg.into());
 

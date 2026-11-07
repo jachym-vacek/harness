@@ -58,7 +58,6 @@ pub struct ChatCompletion {
 
 pub struct OpenAI {
     pub url: String,
-    pub model: String,
     pub api_key: Option<String>,
     pub client: reqwest::Client,
 }
@@ -88,11 +87,10 @@ impl From<ToolMessageParam> for MessageParam {
 }
 
 impl OpenAI {
-    pub fn new() -> Self {
+    pub fn new(url: &str, api_key: Option<String>) -> Self {
         Self {
-            url: "http://localhost:11434/v1/chat/completions".to_owned(),
-            model: "hf.co/LiquidAI/LFM3-1.7B-GGUF:LFM3-1.7B-Q4_K_M.gguf".to_owned(),
-            api_key: None,
+            url: url.to_owned(),
+            api_key: api_key,
             client: reqwest::Client::builder()
                 .connection_verbose(true)
                 .build()
@@ -103,13 +101,17 @@ impl OpenAI {
     // generates one new message
     pub async fn completion(
         &mut self,
+        model: &str,
         messages: &Vec<MessageParam>,
+        // TODO: Turn into enum
+        reasoning_effort: &str,
         tools: &Value,
     ) -> Result<AssistantMessageParam> {
+        // TODO: Turn into struct
         let payload = json!({
-            "model": self.model,
+            "model": model,
             "messages": messages,
-            "reasoning_effort": "none",
+            "reasoning_effort": reasoning_effort,
             "tools": tools
         });
 
