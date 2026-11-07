@@ -3,29 +3,52 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct ToolCallFunction {
+pub struct MessageFunctionToolCall {
     pub arguments: String,
     pub name: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct ToolCall {
+pub struct MessageToolCall {
     pub id: String,
-    pub function: ToolCallFunction,
+    pub function: MessageFunctionToolCall,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct Message {
-    pub role: String,
+pub struct SystemMessageParam {
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct UserMessageParam {
+    pub content: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct AssistantMessageParam {
     pub content: Option<String>,
-    pub tool_calls: Option<Vec<ToolCall>>,
+    pub tool_calls: Option<Vec<MessageToolCall>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct ToolMessageParam {
+    pub content: String,
     pub tool_call_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(tag = "role", rename_all = "lowercase")]
+pub enum MessageParam {
+    System(SystemMessageParam),
+    User(UserMessageParam),
+    Assistant(AssistantMessageParam),
+    Tool(ToolMessageParam),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Choice {
     pub finish_reason: String,
-    pub message: Message,
+    pub message: MessageParam,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -38,6 +61,30 @@ pub struct OpenAI {
     pub model: String,
     pub api_key: Option<String>,
     pub client: reqwest::Client,
+}
+
+impl From<SystemMessageParam> for MessageParam {
+    fn from(value: SystemMessageParam) -> Self {
+        MessageParam::System(value)
+    }
+}
+
+impl From<UserMessageParam> for MessageParam {
+    fn from(value: UserMessageParam) -> Self {
+        MessageParam::User(value)
+    }
+}
+
+impl From<AssistantMessageParam> for MessageParam {
+    fn from(value: AssistantMessageParam) -> Self {
+        MessageParam::Assistant(value)
+    }
+}
+
+impl From<ToolMessageParam> for MessageParam {
+    fn from(value: ToolMessageParam) -> Self {
+        MessageParam::Tool(value)
+    }
 }
 
 impl OpenAI {
@@ -54,7 +101,11 @@ impl OpenAI {
     }
 
     // generates one new message
-    pub async fn completion(&mut self, messages: &Vec<Message>, tools: &Value) -> Result<Message> {
+    pub async fn completion(
+        &mut self,
+        messages: &Vec<MessageParam>,
+        tools: &Value,
+    ) -> Result<AssistantMessageParam> {
         let payload = json!({
             "model": self.model,
             "messages": messages,
@@ -70,6 +121,10 @@ impl OpenAI {
 
         let res: ChatCompletion = post.send().await?.json().await?;
 
-        Ok(res.choices[0].message.clone())
+        if let MessageParam::Assistant(assistant) = &res.choices[0].message {
+            return Ok(assistant.clone());
+        } else {
+            panic!();
+        }
     }
 }

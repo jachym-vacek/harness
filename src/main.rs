@@ -5,8 +5,10 @@ use std::io::{self, prelude::*};
 use anyhow::{Ok, Result};
 use serde::{Deserialize, Serialize};
 
-use openai::{Message, OpenAI};
+use openai::{MessageParam, OpenAI};
 use serde_json::{Value, json};
+
+use crate::openai::{SystemMessageParam, ToolMessageParam, UserMessageParam};
 
 #[derive(Debug, Deserialize, Serialize)]
 struct AddInSchema {
@@ -25,7 +27,7 @@ fn add_tool(AddInSchema { a, b }: &AddInSchema) -> AddOutSchema {
 
 struct Chat {
     client: OpenAI,
-    messages: Vec<Message>,
+    messages: Vec<MessageParam>,
     pub tools: Value,
 }
 
@@ -33,12 +35,12 @@ impl Chat {
     fn new() -> Self {
         Self {
             client: OpenAI::new(),
-            messages: vec![Message {
-                role: "system".to_owned(),
-                content: Some("You are a helpful AI agent.".to_owned()),
-                tool_calls: None,
-                tool_call_id: None,
-            }],
+            messages: vec![
+                SystemMessageParam {
+                    content: "You are a helpful AI agent.".to_owned(),
+                }
+                .into(),
+            ],
             tools: json!([
                 {
                     "type": "function",
@@ -66,19 +68,19 @@ impl Chat {
     }
 
     async fn send_msg(&mut self, content: &str) -> Result<()> {
-        self.messages.push(Message {
-            role: "user".to_owned(),
-            content: Some(content.to_owned()),
-            tool_calls: None,
-            tool_call_id: None,
-        });
+        self.messages.push(
+            UserMessageParam {
+                content: content.to_owned(),
+            }
+            .into(),
+        );
 
         let mut done = false;
 
         while !done {
             let res_msg = self.client.completion(&self.messages, &self.tools).await?;
             let tool_calls = res_msg.tool_calls.clone();
-            self.messages.push(res_msg);
+            self.messages.push(res_msg.into());
 
             if let Some(tool_calls) = tool_calls {
                 for tool_call in tool_calls {
@@ -86,12 +88,13 @@ impl Chat {
                     dbg!(&arguments);
                     let output = add_tool(&arguments);
                     dbg!(&output);
-                    self.messages.push(Message {
-                        role: "tool".to_owned(),
-                        content: Some(serde_json::to_string(&output).unwrap()),
-                        tool_calls: None,
-                        tool_call_id: Some(tool_call.id.clone()),
-                    });
+                    self.messages.push(
+                        ToolMessageParam {
+                            content: serde_json::to_string(&output).unwrap(),
+                            tool_call_id: Some(tool_call.id.clone()),
+                        }
+                        .into(),
+                    );
                 }
             } else {
                 done = true;
@@ -119,10 +122,9 @@ async fn main() -> Result<()> {
             continue;
         }
         chat.send_msg(&buf).await?;
-        println!(
-            "ai > {}",
-            chat.messages.last().unwrap().content.as_ref().unwrap()
-        );
+        if let MessageParam::Assistant(x) = chat.messages.last().unwrap() {
+            println!("ai > {}", x.content.as_ref().unwrap());
+        }
     }
 
     // Ok(())
