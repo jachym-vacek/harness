@@ -2,7 +2,8 @@ mod openai;
 
 use std::io::{self, prelude::*};
 
-use anyhow::{Ok, Result};
+use anyhow::Result;
+use schemars::{JsonSchema, generate::SchemaSettings};
 use serde::{Deserialize, Serialize};
 
 use openai::{MessageParam, OpenAI};
@@ -10,34 +11,104 @@ use serde_json::{Value, json};
 
 use crate::openai::{SystemMessageParam, ToolMessageParam, UserMessageParam};
 
-#[derive(Debug, Deserialize, Serialize)]
+trait Tool {
+    type Input: serde::de::DeserializeOwned + schemars::JsonSchema;
+    type Oputput: serde::Serialize;
+
+    fn name(&self) -> &str;
+    fn run(&self, input: Self::Input) -> Self::Oputput;
+}
+
+trait DynTool {
+    fn name(&self) -> &str;
+    fn definition(&self) -> Value;
+    fn call(&self, args: &str) -> Result<String>;
+}
+
+impl<T: Tool> DynTool for T {
+    fn name(&self) -> &str {
+        self.name()
+    }
+
+    fn definition(&self) -> Value {
+        let settings = SchemaSettings::draft2020_12().with(|s| {
+            s.meta_schema = None;
+            s.inline_subschemas = true;
+        });
+
+        let mut parameters = settings
+            .into_generator()
+            .into_root_schema_for::<<T as Tool>::Input>();
+
+        parameters.remove("title");
+
+        let description = parameters.remove("description");
+
+        json!({
+            "type": "function",
+            "function": {
+                "name": self.name(),
+                "description": description,
+                "parameters": parameters
+            }
+        })
+    }
+
+    fn call(&self, args: &str) -> Result<String> {
+        let input = serde_json::from_str(args)?;
+        let output = serde_json::to_string(&self.run(input))?;
+
+        Ok(output)
+    }
+}
+
+struct AddTool;
+
+/// Adds two numbers together
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 struct AddInSchema {
-    a: i32,
-    b: i32,
+    /// Number A
+    a: f64,
+    /// Number B
+    b: f64,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 struct AddOutSchema {
-    output: i32,
+    output: f64,
 }
 
-fn add_tool(AddInSchema { a, b }: &AddInSchema) -> AddOutSchema {
-    AddOutSchema { output: a + b }
+impl Tool for AddTool {
+    type Input = AddInSchema;
+    type Oputput = AddOutSchema;
+
+    fn name(&self) -> &str {
+        "add_numbers"
+    }
+
+    fn run(&self, input: Self::Input) -> Self::Oputput {
+        let output = input.a + input.b;
+        AddOutSchema { output }
+    }
 }
 
 struct Chat {
     client: OpenAI,
+    model: String,
+    reasoning_effort: String,
     messages: Vec<MessageParam>,
-    pub tools: Value,
+    tools: Value,
 }
 
 impl Chat {
-    fn new() -> Self {
+    fn new(client: OpenAI, model: &str, reasoning_effort: &str, system: &str) -> Self {
         Self {
-            client: OpenAI::new("http://localhost:11434/v1/chat/completions", None),
+            client,
+            model: model.to_owned(),
+            reasoning_effort: reasoning_effort.to_owned(),
             messages: vec![
                 SystemMessageParam {
-                    content: "You are a helpful AI agent.".to_owned(),
+                    content: system.to_owned(),
                 }
                 .into(),
             ],
@@ -75,15 +146,17 @@ impl Chat {
             .into(),
         );
 
+        let tools: Vec<Box<dyn DynTool>> = vec![Box::new(AddTool)];
+
         let mut done = false;
 
         while !done {
             let res_msg = self
                 .client
                 .completion(
-                    "hf.co/LiquidAI/LFM3-1.7B-GGUF:LFM3-1.7B-Q4_K_M.gguf",
+                    &self.model,
                     &self.messages,
-                    "none",
+                    &self.reasoning_effort,
                     &self.tools,
                 )
                 .await?;
@@ -92,13 +165,12 @@ impl Chat {
 
             if let Some(tool_calls) = tool_calls {
                 for tool_call in tool_calls {
-                    let arguments = serde_json::from_str(&tool_call.function.arguments).unwrap();
-                    dbg!(&arguments);
-                    let output = add_tool(&arguments);
+                    dbg!(&tool_call);
+                    let output = tools[0].call(&tool_call.function.arguments)?;
                     dbg!(&output);
                     self.messages.push(
                         ToolMessageParam {
-                            content: serde_json::to_string(&output).unwrap(),
+                            content: output,
                             tool_call_id: Some(tool_call.id.clone()),
                         }
                         .into(),
@@ -117,7 +189,13 @@ impl Chat {
 async fn main() -> Result<()> {
     dotenv::dotenv().ok();
 
-    let mut chat = Chat::new();
+    let x = AddTool;
+    dbg!(x.definition());
+
+    let client = OpenAI::new("http://localhost:11434/v1/chat/completions", None);
+    let model = "hf.co/LiquidAI/LFM3-1.7B-GGUF:LFM3-1.7B-Q4_K_M.gguf";
+    let mut chat = Chat::new(client, model, "none", "You are a helpful AI assistant.");
+
     let stdin = io::stdin();
     let mut stdout = io::stdout();
 

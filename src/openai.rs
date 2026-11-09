@@ -90,7 +90,7 @@ impl OpenAI {
     pub fn new(url: &str, api_key: Option<String>) -> Self {
         Self {
             url: url.to_owned(),
-            api_key: api_key,
+            api_key,
             client: reqwest::Client::builder()
                 .connection_verbose(true)
                 .build()
@@ -100,7 +100,7 @@ impl OpenAI {
 
     // generates one new message
     pub async fn completion(
-        &mut self,
+        &self,
         model: &str,
         messages: &Vec<MessageParam>,
         // TODO: Turn into enum
@@ -124,7 +124,7 @@ impl OpenAI {
         let res: ChatCompletion = post.send().await?.json().await?;
 
         if let MessageParam::Assistant(assistant) = &res.choices[0].message {
-            return Ok(assistant.clone());
+            Ok(assistant.clone())
         } else {
             panic!();
         }
