@@ -1,0 +1,36 @@
+# Copy to ./harness.toml to use it in one project, or to the user config
+# directory to use it everywhere:
+#
+#   Windows  %APPDATA%\harness\config.toml
+#   Linux    ~/.config/harness/config.toml
+#
+# If both exist, only the project file is used.
+
+[provider]
+# Any server with an OpenAI-compatible Chat Completions API.
+base_url = "http://localhost:11434/v1"
+# The model must support tool calls.
+model = "bonsai-2:4b"
+
+# Name of the environment variable that holds the API key. It can be set in a
+# .env file. Leave this out for servers that need no key.
+# api_key_env = "OPENAI_API_KEY"
+
+# Sent only if set. Accepted values depend on the model.
+# reasoning_effort = "none"
+
+# Everything below is optional and shows the defaults.
+
+[agent]
+# Model calls allowed for one prompt.
+max_steps = 50
+
+# Replaces the built-in prompt. The operating system, shell and working
+# directory are always added at the end.
+# system_prompt = "You are a coding agent."
+
+[tools]
+# Commands that run longer are stopped.
+shell_timeout_secs = 120
+# Longer output loses its middle part.
+max_output_bytes = 32768

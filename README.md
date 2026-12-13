@@ -1,11 +1,15 @@
 # harness
 
-Own minimal ai agent written by hand to learn how agentic systems works on low level.
+Own minimal ai agent written by hand to learn how agentic system works on low level.
 
 ## What I'm using
 
 - ollama, openai chat completions api
-- `reqwest`, `serde`, `serde_json`, `tokio`
+- `reqwest`, `tokio`, `tokio-util`, `futures-util`, `async-trait` - http, streaming, cancellation
+- `serde`, `serde_json`, `schemars` - api json and tool schemas
+- `clap`, `toml`, `dirs`, `dotenvy` - cli and config
+- `rustyline`, `anstream`, `owo-colors` - terminal
+- `anyhow`, `thiserror` - errors
 
 ## What I'm not using
 
